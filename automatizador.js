@@ -57,6 +57,12 @@
         flex-direction: column;
         padding: 7px;
         box-sizing: border-box;
+        /* Alguns portais travam a tela inteira pondo pointer-events:none
+           no <body> enquanto a janela de solicitação está aberta. Como
+           essa propriedade é herdada, o app parava de aceitar cliques.
+           Dizendo "auto" aqui o app fica imune. Em página normal o body
+           já é "auto", então isto não muda absolutamente nada. */
+        pointer-events: auto;
     `;
 
     // ── TELA 1: menu principal ────────────────────────────────────
@@ -157,6 +163,24 @@
     menu.appendChild(telaHome);
     menu.appendChild(telaJanela);
     document.body.appendChild(menu);
+
+    // ── FOCO PRESO PELA JANELA DO PORTAL ───────────────────────────
+    // Portais que abrem janela de solicitação costumam "prender" o foco
+    // dentro dela: a pessoa clica num campo do app e o foco pula de
+    // volta para a janela, sem deixar digitar nem colar os códigos.
+    // Esses portais vigiam o foco lá no documento. Escutando aqui na
+    // janela do navegador, que vem antes, o app avisa que aquele foco
+    // é dele mesmo e o aviso não chega ao vigia do portal.
+    // Vale só para o que está dentro do app, e o app não usa esses
+    // eventos para nada. Em portal sem essa trava, nada muda.
+    ['focusin', 'focus'].forEach(nome => {
+        window.addEventListener(nome, e => {
+            try {
+                if (e.target && e.target.closest && e.target.closest('#menu-automatizador')) e.stopPropagation();
+            } catch (x) { }
+        }, true);
+    });
+
 
     // ── ALÇAS DE REDIMENSIONAR (8 extremidades, igual janela do Chrome) ─
     const ALTURA_MIN = 430, LARGURA_MIN = 260;
