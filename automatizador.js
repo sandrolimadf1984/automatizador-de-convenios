@@ -158,6 +158,35 @@
     menu.appendChild(telaJanela);
     document.body.appendChild(menu);
 
+    // ── JANELA MODAL NATIVA (<dialog> aberta com showModal) ─────────
+    // Portais novos abrem a janela de solicitação assim. Quando isso
+    // acontece, o navegador marca como INERTE tudo que está fora da
+    // janela: nenhum clique passa — nem no app, nem no resto da
+    // página — por mais alto que seja o z-index. É por isso que o app
+    // aparece na tela bonitinho e não responde a nada.
+    // O único lugar que continua clicável é dentro da própria janela,
+    // então é para lá que o app se muda enquanto ela estiver aberta,
+    // e volta para o lugar de sempre assim que ela fecha. Ele não sai
+    // do canto onde está: a posição é fixa em relação à tela.
+    // Em portal que não usa janela modal nativa nada disso roda e
+    // nada muda — é o caso de todos os outros convênios.
+    (() => {
+        const janelaDeCima = () => {
+            let lista;
+            try { lista = document.querySelectorAll('dialog:modal'); } catch (e) { return null; }
+            return lista.length ? lista[lista.length - 1] : null;
+        };
+        const olhar = () => {
+            try {
+                const d = janelaDeCima();
+                if (d) { if (menu.parentNode !== d) d.appendChild(menu); }
+                else if (menu.parentNode !== document.body) document.body.appendChild(menu);
+            } catch (e) { }
+        };
+        olhar();
+        setInterval(olhar, 400);
+    })();
+
     // ── ALÇAS DE REDIMENSIONAR (8 extremidades, igual janela do Chrome) ─
     const ALTURA_MIN = 430, LARGURA_MIN = 260;
     ['n','s','w','e','nw','ne','sw','se'].forEach(dir => {
@@ -2470,7 +2499,12 @@
                 const simples = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
                 // barato de propósito: pedir estilo/posição de milhares de
                 // elementos é o que trava a aba
+                // O app pode estar morando dentro da janela do portal (ver a
+                // parte da janela modal nativa). Então o robô tem de ignorar
+                // os próprios botões e campos ao procurar coisas na página.
+                const nosso = el => { try { return !!(el && el.closest && el.closest('#menu-automatizador')); } catch (e) { return false; } };
                 const vis = el => {
+                    if (nosso(el)) return false;
                     if (!el) return false;
                     try { return !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length); }
                     catch (e) { return false; }
