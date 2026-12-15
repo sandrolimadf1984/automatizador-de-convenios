@@ -158,35 +158,6 @@
     menu.appendChild(telaJanela);
     document.body.appendChild(menu);
 
-    // ── JANELA MODAL NATIVA (<dialog> aberta com showModal) ─────────
-    // Portais novos abrem a janela de solicitação assim. Quando isso
-    // acontece, o navegador marca como INERTE tudo que está fora da
-    // janela: nenhum clique passa — nem no app, nem no resto da
-    // página — por mais alto que seja o z-index. É por isso que o app
-    // aparece na tela bonitinho e não responde a nada.
-    // O único lugar que continua clicável é dentro da própria janela,
-    // então é para lá que o app se muda enquanto ela estiver aberta,
-    // e volta para o lugar de sempre assim que ela fecha. Ele não sai
-    // do canto onde está: a posição é fixa em relação à tela.
-    // Em portal que não usa janela modal nativa nada disso roda e
-    // nada muda — é o caso de todos os outros convênios.
-    (() => {
-        const janelaDeCima = () => {
-            let lista;
-            try { lista = document.querySelectorAll('dialog:modal'); } catch (e) { return null; }
-            return lista.length ? lista[lista.length - 1] : null;
-        };
-        const olhar = () => {
-            try {
-                const d = janelaDeCima();
-                if (d) { if (menu.parentNode !== d) d.appendChild(menu); }
-                else if (menu.parentNode !== document.body) document.body.appendChild(menu);
-            } catch (e) { }
-        };
-        olhar();
-        setInterval(olhar, 400);
-    })();
-
     // ── ALÇAS DE REDIMENSIONAR (8 extremidades, igual janela do Chrome) ─
     const ALTURA_MIN = 430, LARGURA_MIN = 260;
     ['n','s','w','e','nw','ne','sw','se'].forEach(dir => {
@@ -2477,352 +2448,94 @@
                     <button onclick="this.parentElement.remove()" style="width:100%;padding:5px;margin-top:10px;background:#d63031;color:#fff;border:none;border-radius:5px;cursor:pointer;font-weight:bold;">❌ FECHAR</button>
                 `;
                 document.body.appendChild(d);
-
-                // ══════════════════════════════════════════════════════
-                //  TRT — portal novo (Audicare Star)
-                //  Só a parte "Itens" é automática. Para cada código:
-                //    1) Tabela  → "Procedimentos TRT"
-                //    2) Código  → digita e clica na sugestão que aparece
-                //    3) Quantidade (quando o código vem repetido)
-                //    4) "+ Adicionar"  → confere se a linha entrou
-                //  No fim, clica em "Próximo".
-                //  O robô procura os campos pelo RÓTULO que aparece na
-                //  tela, não por nome interno — assim ele aguenta o
-                //  portal mudar de lugar sem quebrar.
-                // ══════════════════════════════════════════════════════
-
-                const esperar = ms => new Promise(r => setTimeout(r, ms));
-                // textContent, nunca innerText: innerText obriga o navegador a
-                // recalcular o desenho da página inteira a cada leitura, e o robô
-                // lê isso centenas de vezes por segundo enquanto procura.
-                const txt = el => ((el && el.textContent) || '').replace(/\s+/g, ' ').trim();
-                const simples = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
-                // barato de propósito: pedir estilo/posição de milhares de
-                // elementos é o que trava a aba
-                // O app pode estar morando dentro da janela do portal (ver a
-                // parte da janela modal nativa). Então o robô tem de ignorar
-                // os próprios botões e campos ao procurar coisas na página.
-                const nosso = el => { try { return !!(el && el.closest && el.closest('#menu-automatizador')); } catch (e) { return false; } };
-                const vis = el => {
-                    if (nosso(el)) return false;
-                    if (!el) return false;
-                    try { return !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length); }
-                    catch (e) { return false; }
-                };
-                // texto só deste elemento, sem o dos filhos
-                const textoProprio = el => {
-                    let s = '';
-                    for (const n of el.childNodes) if (n.nodeType === 3) s += n.nodeValue;
-                    return s.replace(/\s+/g, ' ').trim();
-                };
-                // tenta até dar certo ou estourar o tempo
-                const ate = async (fn, ms, passo) => {
-                    const fim = Date.now() + (ms || 8000);
-                    for (; ;) {
-                        let r = null;
-                        try { r = fn(); } catch (e) { }
-                        if (r) return r;
-                        if (Date.now() >= fim) return null;
-                        await esperar(passo || 250);
-                    }
-                };
-                const clicar = el => {
-                    try { el.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (e) { }
-                    const o = { bubbles: true, cancelable: true, view: window };
-                    try { el.dispatchEvent(new PointerEvent('pointerdown', o)); } catch (e) { }
-                    try { el.dispatchEvent(new MouseEvent('mousedown', o)); } catch (e) { }
-                    try { el.focus(); } catch (e) { }
-                    try { el.dispatchEvent(new PointerEvent('pointerup', o)); } catch (e) { }
-                    try { el.dispatchEvent(new MouseEvent('mouseup', o)); } catch (e) { }
-                    try { el.dispatchEvent(new MouseEvent('click', o)); } catch (e) { }
-                };
-                // escreve do jeito que Angular/React enxergam
-                const escrever = (el, v) => {
-                    const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-                    const set = Object.getOwnPropertyDescriptor(proto, 'value').set;
-                    try { el.focus(); } catch (e) { }
-                    set.call(el, '');
-                    el.dispatchEvent(new Event('input', { bubbles: true }));
-                    set.call(el, String(v));
-                    el.dispatchEvent(new Event('input', { bubbles: true }));
-                    el.dispatchEvent(new Event('change', { bubbles: true }));
-                    try {
-                        const k = String(v).slice(-1);
-                        el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
-                        el.dispatchEvent(new KeyboardEvent('keyup', { key: k, bubbles: true }));
-                    } catch (e) { }
-                };
-
-                // ── onde fica cada coisa na tela ──────────────────────
-                // a caixa de itens é o bloco que tem, junto, os rótulos
-                // Tabela, Código e Quantidade e o botão Adicionar
-                const acharCaixa = () => {
-                    const bts = Array.from(document.querySelectorAll('button,[role="button"],a'))
-                        .filter(b => vis(b) && /adicionar/.test(simples(txt(b))));
-                    for (let i = bts.length - 1; i >= 0; i--) {
-                        let p = bts[i];
-                        for (let n = 0; n < 8 && p; n++) {
-                            p = p.parentElement;
-                            if (!p || p === document.body) break;
-                            const t = simples(p.textContent || '');
-                            if (t.length > 4000) break;      // já passou da caixa de itens
-                            if (/tabela/.test(t) && /codigo/.test(t) && /quantidade/.test(t)
-                                && p.querySelector('input')) return p;
-                        }
-                    }
-                    return null;
-                };
-
-                const controlesDe = bloco => Array.from(
-                    bloco.querySelectorAll('select, input, [role="combobox"], [contenteditable="true"]')
-                ).filter(vis);
-
-                // acha o campo cujo rótulo na tela é esse
-                const campoPorRotulo = (caixa, rotulo) => {
-                    const alvo = simples(rotulo);
-                    // qualquer etiqueta serve: o portal pode usar <label>, <b>,
-                    // <span>... o que vale é o texto que a pessoa lê na tela
-                    const dentro = caixa.querySelectorAll('*');
-                    if (dentro.length > 2000) return null;   // isso não é a caixa de itens
-                    const rot = Array.from(dentro)
-                        .filter(l => vis(l) && simples(textoProprio(l)) === alvo);
-                    for (const l of rot) {
-                        const para = l.getAttribute && l.getAttribute('for');
-                        if (para) {
-                            const e = document.getElementById(para);
-                            if (e && vis(e)) return e;
-                        }
-                        let p = l;
-                        for (let n = 0; n < 5 && p && p !== caixa; n++) {
-                            const c = controlesDe(p).filter(x => x !== l)[0];
-                            if (c) return c;
-                            p = p.parentElement;
-                        }
-                        // o controle costuma ser o irmão logo abaixo do rótulo
-                        let s = l.nextElementSibling;
-                        for (let n = 0; n < 3 && s; n++) {
-                            const c = (s.matches && s.matches('select,input,[role="combobox"]')) ? s : controlesDe(s)[0];
-                            if (c) return c;
-                            s = s.nextElementSibling;
-                        }
-                    }
-                    return null;
-                };
-                const campoPorDica = (caixa, re) => controlesDe(caixa)
-                    .find(e => re.test(simples(e.getAttribute && e.getAttribute('placeholder') || ''))) || null;
-
-                // listas que os portais abrem flutuando
-                const SEL_CERTO = '[role="option"], .ng-option, .mat-option, .p-dropdown-item,' +
-                    ' .p-autocomplete-item, ul[role="listbox"] li, li[role="option"], .dropdown-item,' +
-                    ' .select2-results__option, .autocomplete-item';
-                const SEL_LARGO = '[class*="option"], [class*="opcao"], [class*="suggest"], [class*="autocomplet"] li';
-                const opcoes = () => {
-                    const certos = Array.from(document.querySelectorAll(SEL_CERTO)).filter(vis);
-                    if (certos.length) return certos;
-                    // rede larga só quando a certa não achou nada — e se ela pegar
-                    // meia página, é porque não é lista de opções: desisto dela
-                    const t = document.querySelectorAll(SEL_LARGO);
-                    if (!t.length || t.length > 600) return [];
-                    return Array.from(t).filter(vis);
-                };
-
-                // ── os passos ─────────────────────────────────────────
-                const porTabela = async caixa => {
-                    const campo = campoPorRotulo(caixa, 'Tabela') || campoPorDica(caixa, /selecione a tabela/);
-                    if (!campo) return 'não encontrei o campo "Tabela"';
-                    if (campo.tagName === 'SELECT') {
-                        // as opções podem chegar depois (o portal busca na hora)
-                        const op = await ate(() => Array.from(campo.options)
-                            .find(o => /procedimentos trt/.test(simples(o.textContent))), 8000);
-                        if (!op) return 'o campo "Tabela" não trouxe a opção "Procedimentos TRT"';
-                        campo.value = op.value;
-                        campo.dispatchEvent(new Event('change', { bubbles: true }));
-                        return null;
-                    }
-                    if (/procedimentos trt/.test(simples(txt(campo) + ' ' + (campo.value || '')))) return null;
-                    clicar(campo);
-                    const op = await ate(() => opcoes().find(o => /procedimentos trt/.test(simples(txt(o)))), 6000);
-                    if (!op) return 'abri a lista de "Tabela" e não apareceu "Procedimentos TRT"';
-                    clicar(op);
-                    await esperar(350);
-                    return null;
-                };
-
-                const porCodigo = async (caixa, cod) => {
-                    let campo = campoPorRotulo(caixa, 'Código') || campoPorDica(caixa, /selecione uma tabela|codigo/);
-                    if (!campo) return 'não encontrei o campo "Código"';
-                    if (campo.tagName === 'SELECT') {
-                        const op = await ate(() => Array.from(campo.options)
-                            .find(o => (o.textContent || '').indexOf(cod) !== -1), 9000);
-                        if (!op) return 'o código ' + cod + ' não apareceu na lista do campo "Código"';
-                        campo.value = op.value;
-                        campo.dispatchEvent(new Event('change', { bubbles: true }));
-                        return null;
-                    }
-                    let inp = campo.tagName === 'INPUT' ? campo : campo.querySelector('input');
-                    if (!inp) {
-                        clicar(campo);
-                        await esperar(300);
-                        inp = campo.querySelector('input')
-                            || (document.activeElement && document.activeElement.tagName === 'INPUT' ? document.activeElement : null);
-                    }
-                    if (!inp) return 'o campo "Código" não aceitou digitação';
-                    clicar(inp);
-                    escrever(inp, cod);
-                    const op = await ate(() => opcoes().find(o => txt(o).indexOf(cod) !== -1), 9000);
-                    if (!op) return 'digitei ' + cod + ' e a lista de sugestões não trouxe esse código';
-                    clicar(op);
-                    await esperar(350);
-                    return null;
-                };
-
-                const porQuantidade = (caixa, q) => {
-                    if (!(q > 1)) return;
-                    const campo = campoPorRotulo(caixa, 'Quantidade')
-                        || caixa.querySelector('input[type="number"]')
-                        || controlesDe(caixa).find(e => /^\d+$/.test(e.value || ''));
-                    if (campo) escrever(campo, q);
-                };
-
-                const tabelaDeItens = () => Array.from(document.querySelectorAll('table,[role="table"]'))
-                    .find(t => vis(t) && /codigo tuss/.test(simples(txt(t)))) || null;
-                // Conta quantas vezes o código aparece na lista. Sem \b: o
-                // textContent cola as células umas nas outras ("TRT40304361Hemograma"),
-                // e a borda de palavra nunca casaria.
-                const vezesNaLista = cod => {
-                    const t = tabelaDeItens();
-                    if (!t) return -1;                       // sem tabela: não dá para conferir
-                    const s = txt(t);
-                    let n = 0, i = s.indexOf(cod);
-                    while (i !== -1) { n++; i = s.indexOf(cod, i + cod.length); }
-                    return n;
-                };
-
-                const porAdicionar = async caixa => {
-                    const bt = await ate(() => Array.from(caixa.querySelectorAll('button,[role="button"],a'))
-                        .find(b => vis(b) && /adicionar/.test(simples(txt(b))) && !b.disabled
-                            && simples(b.getAttribute('aria-disabled') || '') !== 'true'), 8000);
-                    if (!bt) return 'o botão "+ Adicionar" não ficou disponível';
-                    clicar(bt);
-                    return null;
-                };
-
-                const porProximo = async () => {
-                    const bt = Array.from(document.querySelectorAll('button,[role="button"],a'))
-                        .filter(b => vis(b) && /^proximo$/.test(simples(txt(b))) && !b.disabled).pop();
-                    if (!bt) return 'não encontrei o botão "Próximo"';
-                    clicar(bt);
-                    return null;
-                };
-
-                // ── raio-X: o que eu estava vendo quando parou ────────
-                const raioX = caixa => {
-                    const linhas = ['RAIO-X TRT — ' + location.href];
-                    const alvo = caixa || document.body;
-                    linhas.push(caixa ? '[caixa de itens encontrada]' : '[NÃO achei a caixa de itens — segue a página toda]');
-                    Array.from(alvo.querySelectorAll('label,select,input,button,[role="combobox"],[role="button"]'))
-                        .filter(vis).slice(0, 60).forEach(e => {
-                            linhas.push('<' + e.tagName.toLowerCase() + '>'
-                                + (e.id ? ' id="' + e.id + '"' : '')
-                                + (e.name ? ' name="' + e.name + '"' : '')
-                                + (e.type ? ' type="' + e.type + '"' : '')
-                                + (e.getAttribute && e.getAttribute('placeholder') ? ' placeholder="' + e.getAttribute('placeholder') + '"' : '')
-                                + (e.getAttribute && e.getAttribute('formcontrolname') ? ' formcontrolname="' + e.getAttribute('formcontrolname') + '"' : '')
-                                + (typeof e.className === 'string' && e.className ? ' class="' + e.className.slice(0, 70) + '"' : '')
-                                + ' » ' + txt(e).slice(0, 45));
-                        });
-                    const op = opcoes().slice(0, 15);
-                    linhas.push('— opções abertas agora: ' + (op.length ? '' : 'nenhuma'));
-                    op.forEach(o => linhas.push('   • ' + txt(o).slice(0, 70)));
-                    return linhas.join('\n');
-                };
-
-                // Copiar NUNCA pode travar o robô: navigator.clipboard só responde
-                // com a aba em foco — se a pessoa clicar fora, a promessa fica
-                // pendurada para sempre. Então copio pelo jeito antigo, que é
-                // instantâneo, e mando o moderno sem esperar resposta.
-                const copiar = texto => {
-                    try {
-                        const t = document.createElement('textarea');
-                        t.value = texto;
-                        t.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
-                        document.body.appendChild(t);
-                        t.focus(); t.select();
-                        document.execCommand('copy');
-                        t.remove();
-                    } catch (e) { }
-                    try { if (navigator.clipboard) navigator.clipboard.writeText(texto).catch(() => { }); } catch (e) { }
-                };
-
-                const status = () => document.getElementById('g-status');
-                const dizer = m => { const s = status(); if (s) s.textContent = m; };
-
+                
+                const wait = ms => new Promise(r => setTimeout(r, ms));
+                
                 document.getElementById('g-btn').onclick = async () => {
                     const t = document.getElementById('g-txt').value;
-                    const brutos = t.match(/\b\d{8}\b/g) || [];
-                    if (!brutos.length) return alert('Nenhum código de 8 dígitos encontrado!');
-
-                    const contas = {};
-                    brutos.forEach(x => contas[x] = (contas[x] || 0) + 1);
-                    const codigos = [...new Set(brutos)].map(k => ({ cod: k, qtd: contas[k] }));
-
-                    const btn = document.getElementById('g-btn');
-                    btn.disabled = true;
-
-                    const caixa = await ate(acharCaixa, 10000);
-                    if (!caixa) {
-                        const dump = raioX(null);
-                        console.log(dump);
-                        copiar(dump);
-                        btn.disabled = false;
-                        return alert('⚠️ Não achei a área "Itens" na tela. Abra a aba "Solicitação" e deixe a parte de Itens visível antes de iniciar. (Copiei um relatório para a área de transferência — é só colar no chat.)');
-                    }
-
-                    let ok = 0;
+                    let raw = t.match(/\b\d{8}\b/g) || [];
+                    if (!raw.length) return alert('Nenhum código de 8 dígitos encontrado!');
+                    
+                    var counts = {};
+                    raw.forEach(x => counts[x] = (counts[x] || 0) + 1);
+                    var unicos = [...new Set(raw)];
+                    var order = unicos.filter(c => counts[c] === 1).concat(unicos.filter(c => counts[c] > 1));
+                    var codigos = order.map(k => ({ cod: k, qtd: counts[k] }));
+                    const status = document.getElementById('g-status');
+                    document.getElementById('g-btn').disabled = true;
+                    const setVal = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+                    
                     for (let i = 0; i < codigos.length; i++) {
-                        const { cod, qtd } = codigos[i];
-                        dizer('Lançando ' + (i + 1) + '/' + codigos.length + ': ' + cod + (qtd > 1 ? ' (qtd ' + qtd + ')' : ''));
-
-                        const antes = vezesNaLista(cod);
-                        let erro = await porTabela(caixa);
-                        if (!erro) erro = await porCodigo(caixa, cod);
-                        if (!erro) { porQuantidade(caixa, qtd); await esperar(250); }
-                        if (!erro) erro = await porAdicionar(caixa);
-
-                        if (erro) {
-                            const dump = 'PAROU NO CÓDIGO ' + cod + ': ' + erro + '\n\n' + raioX(caixa);
-                            console.log(dump);
-                            copiar(dump);
-                            btn.disabled = false;
-                            return alert('⚠️ Parei no código ' + cod + ': ' + erro
-                                + '. Lancei ' + ok + ' de ' + codigos.length + '. (Copiei um relatório para a área de transferência — é só colar no chat.)');
+                        let item = codigos[i];
+                        let c = item.cod;
+                        let q = item.qtd;
+                        
+                        status.innerText = `Processando ${i + 1}/${codigos.length}: ${c} (Qtd: ${q})`;
+                        
+                        let inp = document.querySelector('#termoCodigoSolicitado');
+                        if (inp) {
+                            inp.focus();
+                            setVal.call(inp, '');
+                            inp.dispatchEvent(new Event('input', { bubbles: true }));
+                            await wait(300);
+                            setVal.call(inp, c);
+                            inp.dispatchEvent(new Event('input', { bubbles: true }));
+                            inp.dispatchEvent(new Event('change', { bubbles: true }));
+                            await wait(500);
                         }
-
-                        // confere se a linha realmente entrou na lista
-                        if (antes >= 0) {
-                            const entrou = await ate(() => vezesNaLista(cod) > antes, 6000);
-                            if (!entrou) {
-                                const dump = 'CLIQUEI EM ADICIONAR E A LINHA NÃO APARECEU — código ' + cod + '\n\n' + raioX(caixa);
-                                console.log(dump);
-                                copiar(dump);
-                                btn.disabled = false;
-                                return alert('⚠️ Cliquei em Adicionar no código ' + cod + ' e a linha não apareceu na lista. Lancei ' + ok + ' de ' + codigos.length + '. (Copiei um relatório para a área de transferência — é só colar no chat.)');
+                        
+                        if (q > 1) {
+                            let inpQtd = document.querySelector('#termoQtdSolicitada');
+                            if (inpQtd) {
+                                inpQtd.focus();
+                                setVal.call(inpQtd, q);
+                                inpQtd.dispatchEvent(new Event('input', { bubbles: true }));
+                                inpQtd.dispatchEvent(new Event('change', { bubbles: true }));
+                                await wait(300);
                             }
-                        } else {
-                            await esperar(600);
                         }
-                        ok++;
+                        let inpng = document.querySelector('#termoSolicitado > div > div > div.ng-input > input[type=text]');
+                        if (inpng) {
+                            inpng.click();
+                            inpng.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+                            await wait(300);
+                            inpng.click();
+                            inpng.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+                            await wait(300);
+                            inpng.click();
+                            inpng.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+                            await wait(500);
+                            // Prefere clicar na opção que contém ESTE código. O Enter escolhe
+                            // a opção destacada, que pode ser de outro exame.
+                            let opcTRT = null;
+                            for (let t = 0; t < 12; t++) {
+                                opcTRT = Array.from(document.querySelectorAll('.ng-option, ng-dropdown-panel [role="option"], [role="option"]'))
+                                    .find(o => (o.innerText || o.textContent || '').includes(c));
+                                if (opcTRT) break;
+                                await wait(200);
+                            }
+                            if (opcTRT) {
+                                try { opcTRT.scrollIntoView({ block: 'center' }); } catch (e) { }
+                                opcTRT.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+                                opcTRT.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+                                opcTRT.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+                                opcTRT.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+                            } else {
+                                inpng.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true }));
+                            }
+                        }
+                        
+                        await wait(1000);
+                        
+                        let btn = document.querySelector('app-autorizacao-modal app-aut-honorarios fieldset main form section button');
+                        if (btn) {
+                            btn.click();
+                        } else {
+                            console.log('Botão adicionar não encontrado.');
+                        }
                     }
-
-                    dizer('Todos lançados. Clicando em Próximo...');
-                    await esperar(600);
-                    const eP = await porProximo();
-                    btn.disabled = false;
-                    if (eP) {
-                        alert('✅ Concluído: ' + ok + ' de ' + codigos.length + ' códigos lançados. Só o "Próximo" eu não achei — clique nele.');
-                    } else {
-                        alert('✅ Concluído: ' + ok + ' de ' + codigos.length + ' códigos lançados e "Próximo" clicado.');
-                    }
+                    status.innerText = '✅ Concluído!';
+                    document.getElementById('g-btn').disabled = false;
                 };
             })();
         },
@@ -4808,7 +4521,7 @@
         "TJDF":             { icone: "🏛️", cor: "#e67e22", desc: "Automação para Tribunal de Justiça do DF",       modo: "painel", txt: "b403-input",    btn: "b403-iniciar" },
         "TRE":              { icone: "🗳️", cor: "#7f9fc4", desc: "Automação para Tribunal Regional Eleitoral",     modo: "prompt" },
         "TRF":              { icone: "📖", cor: "#1d9e75", desc: "Automação para Tribunal Regional Federal",       modo: "prompt" },
-        "TRT":              { icone: "🤝", cor: "#e67e22", desc: "Automação para Tribunal Regional do Trabalho",   modo: "painel", txt: "g-txt",         btn: "g-btn", semMotor: true },
+        "TRT":              { icone: "🤝", cor: "#e67e22", desc: "Automação para Tribunal Regional do Trabalho",   modo: "painel", txt: "g-txt",         btn: "g-btn" },
         "TST":              { icone: "🔨", cor: "#e24b4a", desc: "Automação para Tribunal Superior do Trabalho",   modo: "tst" }
     };
 
