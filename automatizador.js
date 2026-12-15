@@ -2463,16 +2463,17 @@
                 // ══════════════════════════════════════════════════════
 
                 const esperar = ms => new Promise(r => setTimeout(r, ms));
-                const txt = el => ((el && (el.innerText || el.textContent)) || '').replace(/\s+/g, ' ').trim();
+                // textContent, nunca innerText: innerText obriga o navegador a
+                // recalcular o desenho da página inteira a cada leitura, e o robô
+                // lê isso centenas de vezes por segundo enquanto procura.
+                const txt = el => ((el && el.textContent) || '').replace(/\s+/g, ' ').trim();
                 const simples = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+                // barato de propósito: pedir estilo/posição de milhares de
+                // elementos é o que trava a aba
                 const vis = el => {
                     if (!el) return false;
-                    try {
-                        const r = el.getBoundingClientRect();
-                        if (r.width < 1 || r.height < 1) return false;
-                        const e = getComputedStyle(el);
-                        return e.visibility !== 'hidden' && e.display !== 'none';
-                    } catch (e) { return false; }
+                    try { return !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length); }
+                    catch (e) { return false; }
                 };
                 // texto só deste elemento, sem o dos filhos
                 const textoProprio = el => {
@@ -2488,7 +2489,7 @@
                         try { r = fn(); } catch (e) { }
                         if (r) return r;
                         if (Date.now() >= fim) return null;
-                        await esperar(passo || 150);
+                        await esperar(passo || 250);
                     }
                 };
                 const clicar = el => {
@@ -2529,7 +2530,8 @@
                         for (let n = 0; n < 8 && p; n++) {
                             p = p.parentElement;
                             if (!p || p === document.body) break;
-                            const t = simples(txt(p));
+                            const t = simples(p.textContent || '');
+                            if (t.length > 4000) break;      // já passou da caixa de itens
                             if (/tabela/.test(t) && /codigo/.test(t) && /quantidade/.test(t)
                                 && p.querySelector('input')) return p;
                         }
@@ -2546,7 +2548,9 @@
                     const alvo = simples(rotulo);
                     // qualquer etiqueta serve: o portal pode usar <label>, <b>,
                     // <span>... o que vale é o texto que a pessoa lê na tela
-                    const rot = Array.from(caixa.querySelectorAll('*'))
+                    const dentro = caixa.querySelectorAll('*');
+                    if (dentro.length > 2000) return null;   // isso não é a caixa de itens
+                    const rot = Array.from(dentro)
                         .filter(l => vis(l) && simples(textoProprio(l)) === alvo);
                     for (const l of rot) {
                         const para = l.getAttribute && l.getAttribute('for');
@@ -2574,10 +2578,19 @@
                     .find(e => re.test(simples(e.getAttribute && e.getAttribute('placeholder') || ''))) || null;
 
                 // listas que os portais abrem flutuando
-                const opcoes = () => Array.from(document.querySelectorAll(
-                    '[role="option"], .ng-option, .mat-option, .p-dropdown-item, .p-autocomplete-item,' +
-                    ' ul[role="listbox"] li, li[role="option"], .dropdown-item, [class*="option"], [class*="item"]'
-                )).filter(vis);
+                const SEL_CERTO = '[role="option"], .ng-option, .mat-option, .p-dropdown-item,' +
+                    ' .p-autocomplete-item, ul[role="listbox"] li, li[role="option"], .dropdown-item,' +
+                    ' .select2-results__option, .autocomplete-item';
+                const SEL_LARGO = '[class*="option"], [class*="opcao"], [class*="suggest"], [class*="autocomplet"] li';
+                const opcoes = () => {
+                    const certos = Array.from(document.querySelectorAll(SEL_CERTO)).filter(vis);
+                    if (certos.length) return certos;
+                    // rede larga só quando a certa não achou nada — e se ela pegar
+                    // meia página, é porque não é lista de opções: desisto dela
+                    const t = document.querySelectorAll(SEL_LARGO);
+                    if (!t.length || t.length > 600) return [];
+                    return Array.from(t).filter(vis);
+                };
 
                 // ── os passos ─────────────────────────────────────────
                 const porTabela = async caixa => {
@@ -2639,10 +2652,16 @@
 
                 const tabelaDeItens = () => Array.from(document.querySelectorAll('table,[role="table"]'))
                     .find(t => vis(t) && /codigo tuss/.test(simples(txt(t)))) || null;
+                // Conta quantas vezes o código aparece na lista. Sem \b: o
+                // textContent cola as células umas nas outras ("TRT40304361Hemograma"),
+                // e a borda de palavra nunca casaria.
                 const vezesNaLista = cod => {
                     const t = tabelaDeItens();
                     if (!t) return -1;                       // sem tabela: não dá para conferir
-                    return (txt(t).match(new RegExp('\\b' + cod + '\\b', 'g')) || []).length;
+                    const s = txt(t);
+                    let n = 0, i = s.indexOf(cod);
+                    while (i !== -1) { n++; i = s.indexOf(cod, i + cod.length); }
+                    return n;
                 };
 
                 const porAdicionar = async caixa => {
@@ -2684,8 +2703,25 @@
                     return linhas.join('\n');
                 };
 
+                // Copiar NUNCA pode travar o robô: navigator.clipboard só responde
+                // com a aba em foco — se a pessoa clicar fora, a promessa fica
+                // pendurada para sempre. Então copio pelo jeito antigo, que é
+                // instantâneo, e mando o moderno sem esperar resposta.
+                const copiar = texto => {
+                    try {
+                        const t = document.createElement('textarea');
+                        t.value = texto;
+                        t.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+                        document.body.appendChild(t);
+                        t.focus(); t.select();
+                        document.execCommand('copy');
+                        t.remove();
+                    } catch (e) { }
+                    try { if (navigator.clipboard) navigator.clipboard.writeText(texto).catch(() => { }); } catch (e) { }
+                };
+
                 const status = () => document.getElementById('g-status');
-                const dizer = m => { const s = status(); if (s) s.innerText = m; };
+                const dizer = m => { const s = status(); if (s) s.textContent = m; };
 
                 document.getElementById('g-btn').onclick = async () => {
                     const t = document.getElementById('g-txt').value;
@@ -2703,7 +2739,7 @@
                     if (!caixa) {
                         const dump = raioX(null);
                         console.log(dump);
-                        try { await navigator.clipboard.writeText(dump); } catch (e) { }
+                        copiar(dump);
                         btn.disabled = false;
                         return alert('⚠️ Não achei a área "Itens" na tela. Abra a aba "Solicitação" e deixe a parte de Itens visível antes de iniciar. (Copiei um relatório para a área de transferência — é só colar no chat.)');
                     }
@@ -2722,7 +2758,7 @@
                         if (erro) {
                             const dump = 'PAROU NO CÓDIGO ' + cod + ': ' + erro + '\n\n' + raioX(caixa);
                             console.log(dump);
-                            try { await navigator.clipboard.writeText(dump); } catch (e) { }
+                            copiar(dump);
                             btn.disabled = false;
                             return alert('⚠️ Parei no código ' + cod + ': ' + erro
                                 + '. Lancei ' + ok + ' de ' + codigos.length + '. (Copiei um relatório para a área de transferência — é só colar no chat.)');
@@ -2734,7 +2770,7 @@
                             if (!entrou) {
                                 const dump = 'CLIQUEI EM ADICIONAR E A LINHA NÃO APARECEU — código ' + cod + '\n\n' + raioX(caixa);
                                 console.log(dump);
-                                try { await navigator.clipboard.writeText(dump); } catch (e) { }
+                                copiar(dump);
                                 btn.disabled = false;
                                 return alert('⚠️ Cliquei em Adicionar no código ' + cod + ' e a linha não apareceu na lista. Lancei ' + ok + ' de ' + codigos.length + '. (Copiei um relatório para a área de transferência — é só colar no chat.)');
                             }
